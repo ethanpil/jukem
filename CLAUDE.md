@@ -129,6 +129,10 @@ About 20,000 lines of Go, JavaScript and CSS, without the vendored files.
   skipped after a grace of two minutes. Announcements play in groups, one
   group at a time. An announcement that comes due, or a test play, while a
   group plays joins that group. The music comes back after the last one.
+  An interval has hours or plays all day. No hours are stored as NULL in
+  `start_time` and `end_time`, and the count then starts at each midnight.
+  An end before the start runs past midnight, as in a schedule rule. The end
+  is itself a play time. The days are the days on which the hours start.
 - **Source:** a folder, a playlist or a stream URL. A stream needs no
   library.
 - **Do not play:** a track that stays out of scheduled playback. It is also

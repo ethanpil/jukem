@@ -28,7 +28,7 @@ function dayLabel(mask) {
 function summary(a) {
   const when = a.mode === 'at'
     ? `at ${fmtHM(a.at_time)}`
-    : `every ${a.every_minutes} min from ${fmtHM(a.start_time)} to ${fmtHM(a.end_time)}`;
+    : `every ${a.every_minutes} min ${a.start_time ? `from ${fmtHM(a.start_time)} to ${fmtHM(a.end_time)}${a.end_time !== '00:00' && a.end_time < a.start_time ? ' (next day)' : ''}` : 'all day'}`;
   const what = a.source_kind === 'file' ? baseOf(a.source_ref) : `${a.source_kind === 'random' ? 'any file' : 'files in turn'} of /${a.source_ref || ''}`;
   return `${dayLabel(a.days)} · ${when} · ${what}${a.volume != null ? ` · vol ${a.volume}` : ''}`;
 }
@@ -110,10 +110,19 @@ export function announcementsPanel() {
     const endTime = timeField({ value: init.end_time || '17:00', label: 'End', required: true });
     const every = h('input.form-control', { type: 'number', min: 1, max: 1440, value: init.every_minutes ?? 30, required: true });
     const atRow = h('div.mt-2', h('label.form-label', 'Time'), atTime.el);
-    const everyRow = h('div.row.g-2.mt-2',
-      h('div.col-4', h('label.form-label', 'From'), startTime.el),
-      h('div.col-4', h('label.form-label', 'To'), endTime.el),
-      h('div.col-4', h('label.form-label', 'Every (min)'), every));
+    const hours = h('select.form-select', { 'aria-label': 'Hours' },
+      h('option', { value: 'all' }, 'All day'),
+      h('option', { value: 'between', selected: init.mode !== 'every' || !!init.start_time }, 'Between these hours'));
+    const hoursRow = h('div',
+      h('div.row.g-2.mt-1',
+        h('div.col-12.col-sm-6', h('label.form-label', 'From'), startTime.el),
+        h('div.col-12.col-sm-6', h('label.form-label', 'To'), endTime.el)),
+      h('div.form-text', 'An end earlier than the start runs past midnight. For an end at midnight, use 12:00 AM (00:00).'));
+    const everyRow = h('div.mt-2',
+      h('div.row.g-2',
+        h('div.col-4', h('label.form-label', 'Every (min)'), every),
+        h('div.col-8', h('label.form-label', 'Hours'), hours)),
+      hoursRow);
 
     const kind = h('select.form-select');
     for (const [value, label] of KINDS) kind.append(h('option', { value, selected: init.source_kind === value }, label));
@@ -140,13 +149,16 @@ export function announcementsPanel() {
       // A field that is hidden must not hold the form back, so it is
       // switched off while it is out of the way.
       setDisabled(atTime.el, !at);
-      setDisabled(startTime.el, at);
-      setDisabled(endTime.el, at);
+      const allDay = hours.value === 'all';
+      hoursRow.classList.toggle('hidden', allDay);
+      setDisabled(startTime.el, at || allDay);
+      setDisabled(endTime.el, at || allDay);
       every.disabled = at;
       ref.placeholder = kind.value === 'file' ? 'announcements/closing.mp3' : 'announcements';
       kindNote.textContent = KINDS.find(([v]) => v === kind.value)[2];
     };
     mode.addEventListener('change', sync);
+    hours.addEventListener('change', sync);
     kind.addEventListener('change', sync);
     sync();
 
@@ -155,7 +167,8 @@ export function announcementsPanel() {
       e.preventDefault();
       const days = dayChecks.reduce((m, [c], i) => m | (c.checked ? DAYS[i][1] : 0), 0);
       if (!days) { err.textContent = 'Choose at least one day.'; return; }
-      if (mode.value === 'every' && endTime.value <= startTime.value) { err.textContent = 'The end must be after the start.'; return; }
+      const between = mode.value === 'every' && hours.value === 'between';
+      if (between && endTime.value === startTime.value) { err.textContent = 'The start and the end are the same. Choose All day to play at every hour.'; return; }
       const value = ref.value.trim().replace(/^\/+|\/+$/g, '');
       if (kind.value === 'file' && !value) { err.textContent = 'Choose the file to play.'; return; }
       if (kind.value !== 'file' && !value) { err.textContent = 'Choose the folder to play from.'; return; }
@@ -165,7 +178,8 @@ export function announcementsPanel() {
         volume: useVol.checked ? Number(vol.value) : null,
       };
       if (mode.value === 'at') body.at_time = atTime.value;
-      else Object.assign(body, { start_time: startTime.value, end_time: endTime.value, every_minutes: Number(every.value) });
+      else body.every_minutes = Number(every.value);
+      if (between) Object.assign(body, { start_time: startTime.value, end_time: endTime.value });
       try {
         if (ann) await A.api.put(`/announcements/${ann.id}`, body);
         else await A.api.post('/announcements', body);

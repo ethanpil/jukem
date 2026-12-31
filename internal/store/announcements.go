@@ -14,10 +14,10 @@ type Announcement struct {
 	Name         string     `json:"name" minLength:"1" maxLength:"100"`
 	Enabled      bool       `json:"enabled"`
 	Days         int        `json:"days" minimum:"1" maximum:"127" doc:"Bit mask, Monday is 1, Sunday is 64"`
-	Mode         string     `json:"mode" enum:"at,every" doc:"at plays once a day at at_time. every plays from start_time to end_time, one play every every_minutes."`
+	Mode         string     `json:"mode" enum:"at,every" doc:"at plays once a day at at_time. every plays from start_time to end_time, one play every every_minutes. With no start_time and no end_time it plays the whole day, counted from midnight."`
 	AtTime       *string    `json:"at_time,omitempty" pattern:"^([01][0-9]|2[0-3]):[0-5][0-9]$" doc:"Local wall-clock time HH:MM, for mode at"`
 	StartTime    *string    `json:"start_time,omitempty" pattern:"^([01][0-9]|2[0-3]):[0-5][0-9]$" doc:"First play, for mode every"`
-	EndTime      *string    `json:"end_time,omitempty" pattern:"^([01][0-9]|2[0-3]):[0-5][0-9]$" doc:"No play after this time, for mode every"`
+	EndTime      *string    `json:"end_time,omitempty" pattern:"^([01][0-9]|2[0-3]):[0-5][0-9]$" doc:"No play after this time, for mode every. Earlier than the start means past midnight."`
 	EveryMinutes *int       `json:"every_minutes,omitempty" minimum:"1" maximum:"1440" doc:"Minutes between plays, for mode every"`
 	SourceKind   string     `json:"source_kind" enum:"file,random,cycle" doc:"file plays source_ref. random plays one file of the folder source_ref. cycle plays the next file of that folder each time."`
 	SourceRef    string     `json:"source_ref" doc:"A file or a folder under the music root"`

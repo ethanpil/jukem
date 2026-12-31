@@ -74,10 +74,61 @@ func TestAnnouncementDueDisabledOrIncomplete(t *testing.T) {
 	if _, ok := AnnouncementDue(noTime, at(loc, 14, 10, 15), loc); ok {
 		t.Fatal("no time, no play")
 	}
-	badWindow := store.Announcement{Enabled: true, Days: store.AllDays, Mode: "every",
-		StartTime: ptrS("10:00"), EndTime: ptrS("09:00"), EveryMinutes: ptrI(15)}
-	if _, ok := AnnouncementDue(badWindow, at(loc, 14, 10, 0), loc); ok {
-		t.Fatal("an end before the start is no window")
+	halfWindow := store.Announcement{Enabled: true, Days: store.AllDays, Mode: "every",
+		StartTime: ptrS("10:00"), EveryMinutes: ptrI(15)}
+	if _, ok := AnnouncementDue(halfWindow, at(loc, 14, 10, 0), loc); ok {
+		t.Fatal("a start without an end is no window")
+	}
+}
+
+// Hours can end at midnight or after it, and an interval can have no hours.
+// The days are the days on which the hours start.
+func TestAnnouncementHours(t *testing.T) {
+	loc := time.UTC
+	hours := func(days int, start, end string, every int) store.Announcement {
+		a := store.Announcement{Enabled: true, Days: days, Mode: "every", EveryMinutes: ptrI(every)}
+		if start != "" {
+			a.StartTime, a.EndTime = ptrS(start), ptrS(end)
+		}
+		return a
+	}
+	noon := hours(store.Monday, "12:00", "00:00", 60)
+	late := hours(store.Monday, "20:00", "02:00", 45)
+	allDay := hours(store.Monday, "", "", 15)
+	odd := hours(store.AllDays, "", "", 7)
+	closing := store.Announcement{Enabled: true, Days: store.Monday, Mode: "at", AtTime: ptrS("23:59")}
+
+	for _, tc := range []struct {
+		name string
+		a    store.Announcement
+		now  time.Time
+		due  time.Time // zero: not due
+		next time.Time
+	}{
+		{"noon, before", noon, at(loc, 14, 11, 59), time.Time{}, at(loc, 14, 12, 0)},
+		{"noon, first", noon, at(loc, 14, 12, 0), at(loc, 14, 12, 0), at(loc, 14, 13, 0)},
+		{"noon, 11 PM", noon, at(loc, 14, 23, 0), at(loc, 14, 23, 0), at(loc, 15, 0, 0)},
+		{"noon, midnight", noon, at(loc, 15, 0, 0), at(loc, 15, 0, 0), at(loc, 21, 12, 0)},
+		{"noon, midnight before its day", noon, at(loc, 14, 0, 0), time.Time{}, at(loc, 14, 12, 0)},
+		{"noon, after midnight", noon, at(loc, 15, 1, 0), time.Time{}, at(loc, 21, 12, 0)},
+		{"late, across midnight", late, at(loc, 15, 0, 30), at(loc, 15, 0, 30), at(loc, 15, 1, 15)},
+		{"late, the end", late, at(loc, 15, 2, 0), at(loc, 15, 2, 0), at(loc, 21, 20, 0)},
+		{"all day, first", allDay, at(loc, 14, 0, 0), at(loc, 14, 0, 0), at(loc, 14, 0, 15)},
+		{"all day, 3:15", allDay, at(loc, 14, 3, 15), at(loc, 14, 3, 15), at(loc, 14, 3, 30)},
+		{"all day, the last", allDay, at(loc, 14, 23, 45), at(loc, 14, 23, 45), at(loc, 21, 0, 0)},
+		{"all day, the next midnight", allDay, at(loc, 15, 0, 0), time.Time{}, at(loc, 21, 0, 0)},
+		// 23:55 is the last multiple of 7 minutes, and midnight starts again.
+		{"odd, the last", odd, at(loc, 14, 23, 55), at(loc, 14, 23, 55), at(loc, 15, 0, 0)},
+		// The grace of a play before midnight reaches into the next day.
+		{"closing, after midnight", closing, at(loc, 15, 0, 1), at(loc, 14, 23, 59), at(loc, 21, 23, 59)},
+	} {
+		due, ok := AnnouncementDue(tc.a, tc.now, loc)
+		if ok == tc.due.IsZero() || !due.Equal(tc.due) {
+			t.Errorf("%s: due %v %v, want %v", tc.name, due, ok, tc.due)
+		}
+		if next, ok := nextSlot(tc.a, tc.now, loc); !ok || !next.Equal(tc.next) {
+			t.Errorf("%s: next %v %v, want %v", tc.name, next, ok, tc.next)
+		}
 	}
 }
 

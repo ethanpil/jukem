@@ -11,21 +11,14 @@ import (
 const AnnouncementGrace = 2 * time.Minute
 
 // AnnouncementDue reports the time an announcement should play for, when it
-// is due now. It is due when its local day is one of its days, its time has
-// passed by less than the grace, and it has not played for that time yet.
+// is due now. It is due when its time has passed by less than the grace, and
+// it has not played for that time yet.
 func AnnouncementDue(a store.Announcement, now time.Time, loc *time.Location) (time.Time, bool) {
 	if !a.Enabled {
 		return time.Time{}, false
 	}
-	local := now.In(loc)
-	if a.Days&weekdayBit(local.Weekday()) == 0 {
-		return time.Time{}, false
-	}
-	slot, ok := lastSlot(a, local, loc)
-	if !ok {
-		return time.Time{}, false
-	}
-	if local.Sub(slot) > AnnouncementGrace {
+	slot, ok := lastSlot(a, now.In(loc), loc)
+	if !ok || now.Sub(slot) > AnnouncementGrace {
 		return time.Time{}, false
 	}
 	if a.LastPlayed != nil && !a.LastPlayed.Before(slot) {
@@ -34,39 +27,58 @@ func AnnouncementDue(a store.Announcement, now time.Time, loc *time.Location) (t
 	return slot, true
 }
 
-// lastSlot returns the newest play time of the local day that is not after
-// local.
+// lastSlot returns the newest play time that is not after local. The hours
+// of the day before can reach past midnight, so it looks at two days.
 func lastSlot(a store.Announcement, local time.Time, loc *time.Location) (time.Time, bool) {
-	day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	for d := range 2 {
+		day := time.Date(local.Year(), local.Month(), local.Day()-d, 0, 0, 0, 0, loc)
+		first, last, step, ok := playTimes(a, day)
+		if !ok || local.Before(first) {
+			continue
+		}
+		if local.Before(last) {
+			last = local
+		}
+		return first.Add(last.Sub(first) / step * step), true
+	}
+	return time.Time{}, false
+}
+
+// playTimes returns the play times that belong to a local day: first,
+// first+step, ... and none after last. The day is the one on which the hours
+// start. ok is false when the announcement does not play on that day.
+func playTimes(a store.Announcement, day time.Time) (first, last time.Time, step time.Duration, ok bool) {
+	if a.Days&weekdayBit(day.Weekday()) == 0 {
+		return first, last, 0, false
+	}
 	switch a.Mode {
 	case "at":
 		if a.AtTime == nil {
-			return time.Time{}, false
+			return first, last, 0, false
 		}
-		at, ok := atTime(day, *a.AtTime)
-		if !ok || local.Before(at) {
-			return time.Time{}, false
-		}
-		return at, true
+		first, ok = atTime(day, *a.AtTime)
+		return first, first, time.Minute, ok
 	case "every":
-		if a.StartTime == nil || a.EndTime == nil || a.EveryMinutes == nil || *a.EveryMinutes <= 0 {
-			return time.Time{}, false
+		if a.EveryMinutes == nil || *a.EveryMinutes <= 0 {
+			return first, last, 0, false
 		}
-		start, ok1 := atTime(day, *a.StartTime)
-		end, ok2 := atTime(day, *a.EndTime)
-		if !ok1 || !ok2 || !end.After(start) || local.Before(start) {
-			return time.Time{}, false
+		step = time.Duration(*a.EveryMinutes) * time.Minute
+		next := time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, day.Location())
+		if a.StartTime == nil && a.EndTime == nil {
+			// No hours: the whole day. The next midnight belongs to the next day.
+			return day, next.Add(-time.Nanosecond), step, true
 		}
-		step := time.Duration(*a.EveryMinutes) * time.Minute
-		// The slots are start, start+step, ... and none is after end.
-		n := int(local.Sub(start) / step)
-		slot := start.Add(time.Duration(n) * step)
-		if slot.After(end) {
-			return time.Time{}, false
+		if a.StartTime == nil || a.EndTime == nil {
+			return first, last, 0, false
 		}
-		return slot, true
+		first, ok1 := atTime(day, *a.StartTime)
+		last, ok2 := atTime(day, *a.EndTime)
+		if *a.EndTime <= *a.StartTime {
+			last, ok2 = atTime(next, *a.EndTime)
+		}
+		return first, last, step, ok1 && ok2 && !last.Before(first)
 	}
-	return time.Time{}, false
+	return first, last, 0, false
 }
 
 // atTime puts an HH:MM wall-clock time on a local day.
@@ -103,45 +115,24 @@ func NextAnnouncements(list []store.Announcement, now time.Time, loc *time.Locat
 }
 
 // nextSlot returns the first play time of an announcement after now. It
-// looks at today and the seven days after it.
+// looks at the day before, whose hours can reach past midnight, at today and
+// at the seven days after it.
 func nextSlot(a store.Announcement, now time.Time, loc *time.Location) (time.Time, bool) {
 	if !a.Enabled {
 		return time.Time{}, false
 	}
 	local := now.In(loc)
-	for d := range 8 {
+	for d := -1; d <= 7; d++ {
 		day := time.Date(local.Year(), local.Month(), local.Day()+d, 0, 0, 0, 0, loc)
-		if a.Days&weekdayBit(day.Weekday()) == 0 {
+		slot, last, step, ok := playTimes(a, day)
+		if !ok {
 			continue
 		}
-		switch a.Mode {
-		case "at":
-			if a.AtTime == nil {
-				return time.Time{}, false
-			}
-			if t, ok := atTime(day, *a.AtTime); ok && t.After(now) {
-				return t, true
-			}
-		case "every":
-			if a.StartTime == nil || a.EndTime == nil || a.EveryMinutes == nil || *a.EveryMinutes <= 0 {
-				return time.Time{}, false
-			}
-			start, ok1 := atTime(day, *a.StartTime)
-			end, ok2 := atTime(day, *a.EndTime)
-			if !ok1 || !ok2 || !end.After(start) {
-				return time.Time{}, false
-			}
-			slot := start
-			if !start.After(now) {
-				// The slots are start, start+step, ... and none is after end.
-				step := time.Duration(*a.EveryMinutes) * time.Minute
-				slot = start.Add((now.Sub(start)/step + 1) * step)
-			}
-			if !slot.After(end) {
-				return slot, true
-			}
-		default:
-			return time.Time{}, false
+		if !slot.After(now) {
+			slot = slot.Add((now.Sub(slot)/step + 1) * step)
+		}
+		if !slot.After(last) {
+			return slot, true
 		}
 	}
 	return time.Time{}, false

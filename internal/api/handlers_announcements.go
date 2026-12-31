@@ -27,14 +27,17 @@ func validateAnnouncement(a store.Announcement) (store.Announcement, error) {
 		}
 		a.StartTime, a.EndTime, a.EveryMinutes = nil, nil, nil
 	case "every":
-		if a.StartTime == nil || a.EndTime == nil || a.EveryMinutes == nil {
-			return a, huma.Error422UnprocessableEntity("mode every needs start_time, end_time and every_minutes")
+		if a.EveryMinutes == nil {
+			return a, huma.Error422UnprocessableEntity("mode every needs every_minutes")
+		}
+		if (a.StartTime == nil) != (a.EndTime == nil) {
+			return a, huma.Error422UnprocessableEntity("give both start_time and end_time, or leave out both to play all day")
 		}
 		if *a.EveryMinutes < 1 {
 			return a, huma.Error422UnprocessableEntity("every_minutes must be 1 or more")
 		}
-		if *a.EndTime <= *a.StartTime {
-			return a, huma.Error422UnprocessableEntity("the end must be after the start")
+		if a.StartTime != nil && *a.EndTime == *a.StartTime {
+			return a, huma.Error422UnprocessableEntity("the start and the end are the same. Leave out both to play all day")
 		}
 		a.AtTime = nil
 	default:

@@ -90,8 +90,9 @@ func TestAnnouncementsValidation(t *testing.T) {
 	for name, body := range map[string]map[string]any{
 		"no name":            {"name": "  ", "days": 1, "mode": "at", "at_time": "10:15", "source_kind": "file", "source_ref": "a.mp3"},
 		"at without time":    {"name": "a", "days": 1, "mode": "at", "source_kind": "file", "source_ref": "a.mp3"},
-		"every without":      {"name": "a", "days": 1, "mode": "every", "start_time": "09:00", "source_kind": "file", "source_ref": "a.mp3"},
-		"end before start":   {"name": "a", "days": 1, "mode": "every", "start_time": "17:00", "end_time": "09:00", "every_minutes": 30, "source_kind": "file", "source_ref": "a.mp3"},
+		"every without":      {"name": "a", "days": 1, "mode": "every", "source_kind": "file", "source_ref": "a.mp3"},
+		"start without end":  {"name": "a", "days": 1, "mode": "every", "start_time": "09:00", "every_minutes": 30, "source_kind": "file", "source_ref": "a.mp3"},
+		"end is start":       {"name": "a", "days": 1, "mode": "every", "start_time": "09:00", "end_time": "09:00", "every_minutes": 30, "source_kind": "file", "source_ref": "a.mp3"},
 		"file without ref":   {"name": "a", "days": 1, "mode": "at", "at_time": "10:15", "source_kind": "file", "source_ref": ""},
 		"folder without ref": {"name": "a", "days": 1, "mode": "at", "at_time": "10:15", "source_kind": "random", "source_ref": ""},
 		"path escape":        {"name": "a", "days": 1, "mode": "at", "at_time": "10:15", "source_kind": "file", "source_ref": "../secrets.mp3"},
@@ -111,6 +112,32 @@ func TestAnnouncementsValidation(t *testing.T) {
 		if resp, out := c.do("POST", "/api/v1/announcements", body); resp.StatusCode != 422 {
 			t.Errorf("%s: %d %v", name, resp.StatusCode, out)
 		}
+	}
+}
+
+// An interval can end at midnight or after it, and it can have no hours.
+func TestAnnouncementHours(t *testing.T) {
+	ts := newTestServer(t)
+	c := firstUser(t, ts.URL)
+
+	body := map[string]any{"name": "a", "enabled": true, "days": 127, "mode": "every", "every_minutes": 60,
+		"start_time": "12:00", "end_time": "00:00", "source_kind": "file", "source_ref": "a.mp3"}
+	resp, out := c.do("POST", "/api/v1/announcements", body)
+	if resp.StatusCode != 201 || out["start_time"] != "12:00" || out["end_time"] != "00:00" {
+		t.Fatalf("noon to midnight: %d %v", resp.StatusCode, out)
+	}
+	id := int(out["id"].(float64))
+
+	// The update takes the hours away, and the stored row has none.
+	delete(body, "start_time")
+	delete(body, "end_time")
+	if resp, out = c.do("PUT", "/api/v1/announcements/"+strconv.Itoa(id), body); resp.StatusCode != 200 {
+		t.Fatalf("all day: %d %v", resp.StatusCode, out)
+	}
+	_, out = c.do("GET", "/api/v1/announcements", nil)
+	row := out["announcements"].([]any)[0].(map[string]any)
+	if row["start_time"] != nil || row["end_time"] != nil || row["every_minutes"] != 60.0 {
+		t.Fatalf("stored row: %v", row)
 	}
 }
 
