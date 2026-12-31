@@ -19,6 +19,12 @@ and the numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 - An announcement just before midnight was lost when jukem checked it just
   after midnight (d4fe6d5).
+- Announcements played outside their hours, as part of the music. A rule for
+  a folder, or for the whole library, now leaves the announcement files out.
+  A restart during an announcement no longer leaves its file in the queue
+  (fd2669a).
+- An announcement longer than its interval played again and again after its
+  hours (fd2669a).
 
 ## [0.1.12] - 2026-09-17
 
