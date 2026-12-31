@@ -184,7 +184,8 @@ func Build(ctx context.Context, cfg config.Config, version string, buildTime tim
 		Owner: a.ownerNow, Transport: a.Transport, PlayEntry: a.PlayEntry, QueueAction: a.QueueAction, SelectOutput: a.SelectOutput,
 		SetShuffle: a.SetShuffle,
 		Settings:   a.Settings, UpdateSettings: a.UpdateSettings, PlayAnnouncement: a.StartAnnouncement,
-		Alerter: a.Alerter, Snapshot: a.Snapshot, Restart: a.RequestRestart,
+		AnnouncementsChanged: func() { go a.announcementsChanged(ctx) },
+		Alerter:              a.Alerter, Snapshot: a.Snapshot, Restart: a.RequestRestart,
 		UpdateStatus: a.Update.Status, CheckUpdate: a.Update.Check,
 	})
 	if err != nil {
@@ -266,6 +267,7 @@ func (a *App) onMPDEvent(ev mpdctl.Event) {
 		go func() {
 			a.applyOutput()
 			a.applyPlayerSettings()
+			a.cleanAfterStart(context.Background())
 			a.Events.Publish(events.Player, "")
 			a.Events.Publish(events.Health, "")
 			a.Scheduler.Kick()

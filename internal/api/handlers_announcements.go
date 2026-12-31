@@ -69,6 +69,9 @@ func (s *Server) announcementsChanged() {
 	if s.opts.Events != nil {
 		s.opts.Events.Publish(events.Schedule, "")
 	}
+	if s.opts.AnnouncementsChanged != nil {
+		s.opts.AnnouncementsChanged()
+	}
 }
 
 func (s *Server) registerAnnouncements(api huma.API) {

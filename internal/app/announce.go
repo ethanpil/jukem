@@ -383,7 +383,7 @@ func (a *App) waitForAnnouncements(ctx context.Context, before player.Status, qu
 		if i >= 0 {
 			played[st.Song.ID] = true
 		}
-		if more := a.takeAnnouncements(false); len(more) > 0 {
+		if more := notInGroup(a.takeAnnouncements(false), queued[started-1:]); len(more) > 0 {
 			// The new ones go after the last one of the group. When a
 			// music track is current, they go after that track.
 			afterID := 0
@@ -558,6 +558,128 @@ func (a *App) announcementFile(ctx context.Context, ann store.Announcement) (str
 		return files[i], (i + 1) % len(files), nil
 	}
 	return "", 0, fmt.Errorf("unknown announcement source %q", ann.SourceKind)
+}
+
+// notInGroup drops a scheduled play of an announcement that plays now or
+// still waits in the group. A file longer than its interval would otherwise
+// fill the group with copies, and they would play long after its hours.
+func notInGroup(list []dueAnnouncement, group []queuedAnnouncement) []dueAnnouncement {
+	return slices.DeleteFunc(list, func(d dueAnnouncement) bool {
+		return !d.due.IsZero() && slices.ContainsFunc(group, func(q queuedAnnouncement) bool { return q.ann.ID == d.ann.ID })
+	})
+}
+
+// below reports whether path is dir or is in it.
+func below(path, dir string) bool {
+	return path == dir || strings.HasPrefix(path, dir+"/")
+}
+
+// isAnnouncementFile reports whether a file belongs to an announcement, on
+// or off. An announcement whose folder holds the folder of the rule does not
+// count, because the rule then asks for that folder by name.
+func isAnnouncementFile(list []store.Announcement, rule, file string) bool {
+	return slices.ContainsFunc(list, func(ann store.Announcement) bool {
+		ref := strings.Trim(ann.SourceRef, "/")
+		return ref != "" && below(file, ref) && !below(rule, ref)
+	})
+}
+
+// withoutAnnouncements drops the announcement files from the files of the
+// folder of a rule. It filters in place.
+func (a *App) withoutAnnouncements(ctx context.Context, rule string, files []string) ([]string, error) {
+	list, err := a.Store.ListAnnouncements(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(files, func(f string) bool { return isAnnouncementFile(list, rule, f) }), nil
+}
+
+// cleanAnnouncements takes announcement files out of the queue when the
+// loaded program does not ask for them. A stop in the middle of an
+// announcement leaves its file in the queue, and a file can become an
+// announcement after the program was loaded. The queue repeats, so such a
+// file would play again and again, at any hour. It returns the number of
+// entries it removed.
+func (a *App) cleanAnnouncements(ctx context.Context) (int, error) {
+	list, err := a.Store.ListAnnouncements(ctx)
+	if err != nil || len(list) == 0 {
+		return 0, err
+	}
+	var queue []player.Track
+	for {
+		// The entries of a group that plays must stay. The group removes
+		// them itself. The check runs on both sides of the read, because a
+		// group can start or end meanwhile.
+		busy := a.announcing.Load()
+		if queue, _, err = a.Player.Queue(0, player.MaxQueue); err != nil {
+			return 0, err
+		}
+		if !busy && !a.announcing.Load() {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	queue = slices.DeleteFunc(queue, func(t player.Track) bool { return !isAnnouncementFile(list, "", t.File) })
+	if len(queue) == 0 {
+		return 0, nil
+	}
+	wanted := map[string]bool{}
+	if src := a.Scheduler.Loaded().Source; src.Type != "" {
+		files, _, err := a.resolveProgram(ctx, src)
+		if err != nil {
+			return 0, err
+		}
+		for _, f := range files {
+			wanted[f] = true
+		}
+	}
+	removed := 0
+	for _, t := range queue {
+		if wanted[t.File] {
+			continue
+		}
+		if err := a.Player.Remove(t.ID); err != nil {
+			return removed, err
+		}
+		removed++
+	}
+	return removed, nil
+}
+
+// cleanAfterStart removes what an announcement left in the queue when MPD
+// stopped in the middle of it. The announcement had switched the repeat off.
+func (a *App) cleanAfterStart(ctx context.Context) {
+	// The reconciler must not start the old announcement meanwhile.
+	release := a.Scheduler.Suspend()
+	defer release()
+	n, err := a.cleanAnnouncements(ctx)
+	if err != nil {
+		a.log.Warn("cannot take old announcements out of the queue", "error", err)
+	}
+	if n == 0 {
+		return
+	}
+	a.log.Info("took old announcements out of the queue", "entries", n)
+	if a.Scheduler.Loaded().Generation == a.Player.Generation() {
+		if err := a.Player.SetRepeat(true); err != nil {
+			a.log.Warn("cannot start the repeat again", "error", err)
+		}
+	}
+}
+
+// announcementsChanged runs after a person changed the announcements. A
+// queue that a person chose stays as it is.
+func (a *App) announcementsChanged(ctx context.Context) {
+	if a.Scheduler.Loaded().Generation != a.Player.Generation() {
+		return
+	}
+	if _, err := a.cleanAnnouncements(ctx); err != nil {
+		a.log.Warn("cannot take the announcements out of the queue", "error", err)
+	}
 }
 
 // withoutDoNotPlay drops the tracks that must never play. The list comes

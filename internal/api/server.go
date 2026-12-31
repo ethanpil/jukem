@@ -78,6 +78,8 @@ type Options struct {
 	// answers when the announcement starts, not when it ends. A zero due
 	// time does not change the schedule of the announcement.
 	PlayAnnouncement func(ctx context.Context, a store.Announcement, due time.Time) error
+	// AnnouncementsChanged runs after an announcement was saved or removed.
+	AnnouncementsChanged func()
 
 	// Alerter records and dismisses alerts. The functions below are the
 	// maintenance operations of the running application.

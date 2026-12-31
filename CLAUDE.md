@@ -133,6 +133,8 @@ About 20,000 lines of Go, JavaScript and CSS, without the vendored files.
   `start_time` and `end_time`, and the count then starts at each midnight.
   An end before the start runs past midnight, as in a schedule rule. The end
   is itself a play time. The days are the days on which the hours start.
+  A rule for a folder leaves out the files of each announcement, on or off.
+  A rule for the announcement folder itself, or a playlist, keeps them.
 - **Source:** a folder, a playlist or a stream URL. A stream needs no
   library.
 - **Do not play:** a track that stays out of scheduled playback. It is also
@@ -308,6 +310,14 @@ Each line is a real fault that a review found. Do not bring it back.
 - A settings page from an older release got 422 on every save.
 - The scan bar stayed on screen when a scan ended before the first check.
 - MPD started without `--stderr`, so its log went nowhere.
+- Announcements played outside their hours (2026-12-31). The play times were
+  correct, but the files came into the music queue in two ways. A rule for
+  the whole library loaded them as music. A stop during an announcement left
+  its file in the repeating queue. A rule now loads its folder without the
+  announcement files, and jukem cleans the queue at each MPD start.
+- An announcement longer than its interval filled the group with copies, and
+  they played long after its hours. A play is now left out while the same
+  announcement plays or waits.
 
 ## 14. Known gaps
 

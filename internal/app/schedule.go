@@ -17,13 +17,17 @@ func (a *App) ownerNow() player.Owner {
 }
 
 // resolveProgram resolves a schedule source to files, without the
-// do-not-play tracks.
+// do-not-play tracks. A folder also comes without the announcement files:
+// they are in the music root, but they play at their own times only.
 func (a *App) resolveProgram(ctx context.Context, src scheduler.Source) ([]string, bool, error) {
 	var files []string
 	var err error
 	switch src.Type {
 	case "directory":
 		files, err = a.Player.ListFiles(strings.Trim(src.Ref, "/"))
+		if err == nil {
+			files, err = a.withoutAnnouncements(ctx, strings.Trim(src.Ref, "/"), files)
+		}
 	case "stream":
 		// MPD plays an address the same way it plays a file. A stream has
 		// no end, so the window itself ends it.

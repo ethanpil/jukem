@@ -52,3 +52,41 @@ func TestAnnouncementRequests(t *testing.T) {
 		t.Fatal("a later time must start a new group")
 	}
 }
+
+// A file longer than its interval must not fill the group with copies.
+func TestNotInGroup(t *testing.T) {
+	at := time.Date(2026, 9, 17, 9, 0, 0, 0, time.UTC)
+	group := []queuedAnnouncement{{ann: store.Announcement{ID: 1}, id: 10}}
+	got := notInGroup([]dueAnnouncement{
+		{ann: store.Announcement{ID: 1}, due: at}, // plays already
+		{ann: store.Announcement{ID: 1}},          // a test play always counts
+		{ann: store.Announcement{ID: 2}, due: at},
+	}, group)
+	if len(got) != 2 || !got[0].due.IsZero() || got[1].ann.ID != 2 {
+		t.Fatalf("kept %v", got)
+	}
+}
+
+func TestIsAnnouncementFile(t *testing.T) {
+	list := []store.Announcement{
+		{SourceKind: "file", SourceRef: "spots/closing.mp3"},
+		{SourceKind: "cycle", SourceRef: "offers", Enabled: true},
+	}
+	for _, tc := range []struct {
+		rule, file string
+		want       bool
+	}{
+		{"", "spots/closing.mp3", true},
+		{"", "spots/other.mp3", false},
+		{"", "offers/week/one.mp3", true},
+		{"", "offers-music/one.mp3", false},
+		{"spots", "spots/closing.mp3", true},
+		// The rule asks for the announcement folder itself, or a part of it.
+		{"offers", "offers/one.mp3", false},
+		{"offers/week", "offers/week/one.mp3", false},
+	} {
+		if got := isAnnouncementFile(list, tc.rule, tc.file); got != tc.want {
+			t.Errorf("rule %q, file %q: %v, want %v", tc.rule, tc.file, got, tc.want)
+		}
+	}
+}
