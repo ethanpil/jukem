@@ -187,7 +187,8 @@ The first appliance that works from end to end.
 - A REST API with an OpenAPI document, and an event stream for the UI.
 - An Alpine apk for x86_64 and aarch64, and a Docker image.
 
-[Unreleased]: https://github.com/ethanpil/jukem/compare/v0.1.12...HEAD
+[Unreleased]: https://github.com/ethanpil/jukem/compare/v0.1.13...HEAD
+[0.1.13]: https://github.com/ethanpil/jukem/compare/v0.1.12...v0.1.13
 [0.1.12]: https://github.com/ethanpil/jukem/compare/v0.1.11...v0.1.12
 [0.1.11]: https://github.com/ethanpil/jukem/compare/v0.1.10...v0.1.11
 [0.1.10]: https://github.com/ethanpil/jukem/compare/v0.1.9...v0.1.10
