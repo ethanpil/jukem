@@ -7,6 +7,19 @@ and the numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-31
+
+### Added
+
+- An announcement at an interval can play all day, with no hours. Its hours
+  can also end at midnight or after it, for example from noon to midnight
+  (d4fe6d5).
+
+### Fixed
+
+- An announcement just before midnight was lost when jukem checked it just
+  after midnight (d4fe6d5).
+
 ## [0.1.12] - 2026-09-17
 
 ### Added
